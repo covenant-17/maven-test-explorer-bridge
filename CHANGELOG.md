@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.1.13] - 2026-12-01
+
+### Fixed
+
+- JUnit test methods now stay under the correct class and remain searchable by tag when Java strings, character literals, text blocks, or comments contain unmatched braces.
+
 ## [1.1.12] - 2026-10-22
 
 ### Fixed

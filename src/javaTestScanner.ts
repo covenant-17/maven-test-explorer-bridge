@@ -1,7 +1,4 @@
-import * as vscode from 'vscode';
 import * as fs from 'fs';
-import { JAVA_TEST_GLOB } from './constants';
-import { isPathInside } from './mavenModule';
 
 export interface SourceAnnotation {
     readonly name: string;
@@ -55,48 +52,42 @@ interface ClassFrame {
 }
 
 const PACKAGE_PATTERN = /^\s*package\s+([\w.]+)\s*;/m;
-const DISPLAY_NAME_PATTERN = /@DisplayName\s*\(\s*"([^"]+)"\s*\)/;
+const DISPLAY_NAME_PATTERN = /@DisplayName\s*\(\s*"(\d+)"\s*\)/;
 const TEST_ANNOTATION_PATTERN = /@(?:Test|ParameterizedTest|RepeatedTest|TestFactory)\b/;
 const NESTED_ANNOTATION_PATTERN = /@Nested\b/;
-const TAG_ANNOTATION_PATTERN = /@Tag\s*\(\s*"([^"]+)"\s*\)/g;
-const STRING_ANNOTATION_PATTERN = /@(\w+)\s*\(\s*(\{[^}]*\}|"[^"]*")\s*\)/g;
-const STRING_LITERAL_PATTERN = /"([^"]+)"/g;
+const TAG_ANNOTATION_PATTERN = /@Tag\s*\(\s*"(\d+)"\s*\)/g;
+const STRING_ANNOTATION_PATTERN = /@(\w+)\s*\(\s*(\{[^}]*\}|"\d*")\s*\)/g;
+const STRING_LITERAL_PATTERN = /"(\d+)"/g;
 const CLASS_DECL_PATTERN = /(?:^|\s)(class|interface)\s+(\w+)/;
 const EXTENDS_PATTERN = /\bextends\s+([^\{]+?)(?=\s+implements\b|\s*\{|$)/;
 const IMPLEMENTS_PATTERN = /\bimplements\s+([^\{]+)/;
 // Matches @Test void method(), @TestFactory Stream<X> method(), default void method()
 const METHOD_DECL_PATTERN = /^(?:(?:public|protected|private|default)\s+)?(?:static\s+)?(?:final\s+)?(?:void|\w[\w.<>,\s]*)\s+(\w+)\s*\(/;
 
-/**
- * Scans all Java test source files inside the given module directory.
- * Returns one TestClassInfo per class (including @Nested inner classes).
- */
-export async function scanTestFiles(
-    moduleDir: string,
-    globs: readonly string[] = [JAVA_TEST_GLOB],
-    excludedModuleDirs: readonly string[] = [],
-): Promise<TestClassInfo[]> {
-    const seen = new Set<string>();
-    const allUris: vscode.Uri[] = [];
+// Match complete Java tokens before searching for declarations or structural braces.
+// The text-block alternative consumes escapes so that \""" does not end a block.
+const JAVA_NON_CODE = /\/\/[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)|"""(?:\\[\s\S]|(?!""")[^\\])*(?:"""|$)|"(?:\\[^\r\n]|[^"\\\r\n])*"|'(?:\\[^\r\n]|[^'\\\r\n])*'/g;
 
-    for (const glob of globs) {
-        const pattern = new vscode.RelativePattern(moduleDir, glob);
-        const found = await vscode.workspace.findFiles(pattern);
-        for (const uri of found) {
-            if (excludedModuleDirs.some((excludedDir) => isPathInside(excludedDir, uri.fsPath))) {
-                continue;
-            }
-            if (!seen.has(uri.fsPath)) {
-                seen.add(uri.fsPath);
-                allUris.push(uri);
-            }
+function maskJavaLiteralsAndComments(source: string) {
+    const strings: string[] = [];
+    const code = source.replace(JAVA_NON_CODE, (token) => {
+        if (token.startsWith('"') && !token.startsWith('"""') && token.length > 2) {
+            // Annotations need the original string, but its contents must never be parsed as Java.
+            const index = strings.push(token.slice(1, -1)) - 1;
+            return '"' + index + '"';
         }
-    }
-    allUris.sort((a, b) => normalizePath(a.fsPath).localeCompare(normalizePath(b.fsPath)));
+        if (token === '""') {
+            return token;
+        }
+        return token.replace(/[^\r\n]+/g, ' ');
+    });
+    return { code, strings };
+}
 
+export function scanJavaTestFiles(filePaths: readonly string[]): TestClassInfo[] {
     const declarations: TestClassInfo[] = [];
-    for (const uri of allUris) {
-        declarations.push(...parseJavaTestFile(uri.fsPath));
+    for (const filePath of filePaths) {
+        declarations.push(...parseJavaTestFile(filePath));
     }
     return resolveTestContracts(declarations);
 }
@@ -116,9 +107,10 @@ function parseJavaTestFile(filePath: string): TestClassInfo[] {
         return [];
     }
 
-    const packageMatch = PACKAGE_PATTERN.exec(content);
+    const { code, strings } = maskJavaLiteralsAndComments(content);
+    const packageMatch = PACKAGE_PATTERN.exec(code);
     const packageName = packageMatch?.[1] ?? '';
-    const lines = content.split('\n');
+    const lines = code.split('\n');
 
     const completed: TestClassInfo[] = [];
     const classStack: ClassFrame[] = [];
@@ -134,25 +126,25 @@ function parseJavaTestFile(filePath: string): TestClassInfo[] {
     for (let i = 0; i < lines.length; i++) {
         const trimmed = lines[i].trim();
 
-        // Skip single-line comments and javadoc lines — avoids false matches
-        if (trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('/*')) {
+        if (!trimmed) {
             continue;
         }
 
         let annotationSource = trimmed;
         if (pendingStringAnnotation) {
             pendingStringAnnotation += ` ${trimmed}`;
-            if (!trimmed.includes(')')) {
-                continue;
+            if (trimmed.includes(')')) {
+                annotationSource = pendingStringAnnotation;
+                pendingStringAnnotation = '';
+            } else {
+                annotationSource = '';
             }
-            annotationSource = pendingStringAnnotation;
-            pendingStringAnnotation = '';
         } else if (
             /^@(?!Test\b|ParameterizedTest\b|RepeatedTest\b|TestFactory\b|Nested\b|Tag\b|DisplayName\b)\w+\s*\(/.test(trimmed)
             && !trimmed.includes(')')
         ) {
             pendingStringAnnotation = trimmed;
-            continue;
+            annotationSource = '';
         }
 
         // --- Annotation detection ---
@@ -161,7 +153,7 @@ function parseJavaTestFile(filePath: string): TestClassInfo[] {
         }
         const dnMatch = DISPLAY_NAME_PATTERN.exec(trimmed);
         if (dnMatch) {
-            pendingDisplayName = dnMatch[1];
+            pendingDisplayName = strings[Number(dnMatch[1])];
         }
         if (TEST_ANNOTATION_PATTERN.test(trimmed)) {
             pendingTestAnnotation = true;
@@ -170,7 +162,7 @@ function parseJavaTestFile(filePath: string): TestClassInfo[] {
         TAG_ANNOTATION_PATTERN.lastIndex = 0;
         let tagMatch: RegExpExecArray | null;
         while ((tagMatch = TAG_ANNOTATION_PATTERN.exec(trimmed)) !== null) {
-            pendingTags.push(tagMatch[1]);
+            pendingTags.push(strings[Number(tagMatch[1])]);
         }
         STRING_ANNOTATION_PATTERN.lastIndex = 0;
         let annotationMatch: RegExpExecArray | null;
@@ -179,7 +171,7 @@ function parseJavaTestFile(filePath: string): TestClassInfo[] {
                 STRING_LITERAL_PATTERN.lastIndex = 0;
                 let valueMatch: RegExpExecArray | null;
                 while ((valueMatch = STRING_LITERAL_PATTERN.exec(annotationMatch[2])) !== null) {
-                    pendingAnnotations.push({ name: annotationMatch[1], value: valueMatch[1] });
+                    pendingAnnotations.push({ name: annotationMatch[1], value: strings[Number(valueMatch[1])] });
                 }
             }
         }
@@ -426,8 +418,4 @@ function uniqueAnnotations(annotations: readonly SourceAnnotation[]): SourceAnno
  */
 export function buildFqcn(packageName: string, className: string): string {
     return packageName ? `${packageName}.${className}` : className;
-}
-
-function normalizePath(filePath: string): string {
-    return filePath.replace(/\\/g, '/').toLocaleLowerCase();
 }

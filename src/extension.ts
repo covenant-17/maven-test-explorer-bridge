@@ -13,7 +13,8 @@ import {
     parseMavenPom,
     resolveModuleForResult,
 } from './mavenModule';
-import { scanTestFiles, TestClassInfo } from './javaTestScanner';
+import type { TestClassInfo } from './javaTestScanner';
+import { scanTestFiles } from './workspaceTestScanner';
 import { parseReportFile, SuiteResult, TestCaseResult } from './surefireParser';
 import { InlineTestBridge } from './inlineTestBridge';
 import { publishResults } from './resultPublisher';
