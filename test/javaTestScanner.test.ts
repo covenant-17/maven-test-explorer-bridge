@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import test, { TestContext } from 'node:test';
 import { buildCustomTree } from '../src/customTestModel';
-import { scanJavaTestFiles } from '../src/javaTestScanner';
+import { ModuleTestIndex, scanJavaTestFiles, sourcePathKey } from '../src/javaTestScanner';
 
 function scan(t: TestContext, source: string) {
     const dir = mkdtempSync(path.join(tmpdir(), 'maven-test-discovery-'));
@@ -13,6 +13,32 @@ function scan(t: TestContext, source: string) {
     writeFileSync(file, source);
     return scanJavaTestFiles([file]);
 }
+
+test('incremental discovery skips body edits and resolves changes to inherited methods and file membership', t => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'mteb-contract-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const contract = path.join(dir, 'Contract.java');
+    const consumer = path.join(dir, 'Consumer.java');
+    const renamed = path.join(dir, 'Renamed.java');
+    const contractCode = (method: string, body: string) =>
+        `interface Contract {\n@Test\ndefault void ${method}() { ${body} }\n}`;
+    writeFileSync(contract, contractCode('first', ''));
+    writeFileSync(consumer, 'class Consumer implements Contract {\n}');
+    const index = new ModuleTestIndex();
+    const initial = index.scan([contract, consumer]);
+    assert.equal(initial[0].methods[0].name, 'first');
+    writeFileSync(contract, contractCode('first', 'int updated = 1;'));
+    const dirty = new Set([sourcePathKey(contract)]);
+    assert.equal(index.rescanChanged(dirty), initial);
+    writeFileSync(contract, contractCode('second', ''));
+    assert.equal(index.rescanChanged(dirty)[0].methods[0].name, 'second');
+    renameSync(consumer, renamed);
+    writeFileSync(renamed, 'class Renamed implements Contract {\n}');
+    const renamedClasses = index.scan([contract, renamed], new Set([sourcePathKey(renamed)]));
+    assert.deepEqual(renamedClasses.map(c => [c.className, c.methods[0].sourcePath]), [['Renamed', contract]]);
+    rmSync(contract);
+    assert.deepEqual(index.scan([renamed], dirty), []);
+});
 
 test('a regex with unmatched braces preserves the method in the project tag filter', (t) => {
     const classes = scan(t, String.raw`package demo;

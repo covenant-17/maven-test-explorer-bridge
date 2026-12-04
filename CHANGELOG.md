@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.15] - 2026-12-04
+
+### Fixed
+
+- Editing Java tests in large workspaces now refreshes discovery incrementally. Saving a test no longer starts Maven to resolve active profiles. Changes to inherited tests still update their consumers.
+- The sidebar combines pending tree and progress updates during Maven runs and restores the latest state when reopened. This reduces lag when many test reports arrive together.
+
 ## [1.1.14] - 2026-12-04
 
 ### Fixed

@@ -6,7 +6,7 @@
 
 > Run Java tests with Maven and inspect Surefire/Failsafe results in a dedicated VS Code Testing-sidebar view — no Microsoft Java Test Runner required.
 
-[![Version](https://img.shields.io/badge/version-1.1.14-brightgreen)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.1.15-brightgreen)](CHANGELOG.md)
 [![VS Code Engine](https://img.shields.io/badge/vscode-%5E1.84.0-blue)](https://code.visualstudio.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Visual Studio Marketplace](https://img.shields.io/badge/Marketplace-Install-blue)](https://marketplace.visualstudio.com/items?itemName=covenant-17.maven-test-explorer-bridge)
@@ -19,7 +19,7 @@ Maven Test Explorer Bridge discovers JUnit 5 tests from Java sources, starts Mav
 - **Reactor-aware multi-module discovery** — locate Maven modules across multi-root workspaces and execute each top-level reactor only once.
 - **JUnit 5 source discovery** — recognize `@Test`, `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory`, nested classes, and inherited test-interface methods.
 - **Surefire and Failsafe result mapping** — show passed, failed, errored, skipped, and total counts while retaining source navigation and error details.
-- **Responsive large suites** — virtualized rows keep large projects responsive while names and metadata yield space to result statistics.
+- **Responsive large suites** — the sidebar renders visible rows and combines pending updates during test runs. Saving a Java test rereads the changed file. Edits that leave test discovery unchanged skip the tree rebuild.
 - **Run from the UI** — run all reactors or a non-recursive project, package, class, method, or grouped multi-selection through Maven.
 - **Interactive Maven profiles** — select one or more color-coded profiles beside the search field, with a compact count badge for multiple selections; the extension also resolves the profiles Maven actually activates.
 - **Live runtime feedback** — show running classes, partial XML results, elapsed time, view-title progress, status-bar progress, and aggregate counters while Maven is active. Live progress and final summaries remain visible as new output arrives with an active text filter. Summary headings, counters, durations, and status icons use theme-aware highlighting.

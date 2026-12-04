@@ -76,6 +76,12 @@ export interface WebviewHandlers {
 
 export class CustomTestWebviewProvider implements vscode.WebviewViewProvider {
     private view: vscode.WebviewView | undefined;
+    private ready = false;
+    private statePending = true;
+    private summaryPending = false;
+    private revision = 0;
+    private awaitingRender?: number;
+    private revealId?: string;
     private state: WebviewState = {
         roots: [],
         availableTags: [],
@@ -110,40 +116,83 @@ export class CustomTestWebviewProvider implements vscode.WebviewViewProvider {
 
     resolveWebviewView(webviewView: vscode.WebviewView): void {
         this.view = webviewView;
+        this.ready = false;
+        this.awaitingRender = undefined;
         webviewView.webview.options = {
             enableScripts: true,
             localResourceRoots: [this.extensionUri],
         };
         webviewView.webview.html = this.renderHtml(webviewView.webview);
         webviewView.webview.onDidReceiveMessage((message: WebviewMessage) => {
-            void this.handleMessage(message);
+            if (this.view === webviewView) void this.handleMessage(message);
         });
-        this.postState();
+        webviewView.onDidChangeVisibility(() => {
+            if (this.view !== webviewView) return;
+            this.awaitingRender = undefined;
+            this.statePending = true;
+            this.postState();
+        });
+        webviewView.onDidDispose(() => {
+            if (this.view === webviewView) this.view = undefined;
+        });
     }
 
     updateState(state: WebviewState): void {
         this.state = state;
+        this.statePending = true;
         this.postState();
     }
 
     updateRunSummary(runSummary: WebviewRunSummary): void {
         this.state = { ...this.state, runSummary };
-        void this.view?.webview.postMessage({ type: 'runSummaryUpdated', runSummary });
+        this.summaryPending = true;
+        this.postState();
     }
 
     revealNode(id: string): void {
+        this.revealId = id;
         this.view?.show(false);
-        void this.view?.webview.postMessage({ type: 'revealNode', id });
+        this.postState();
     }
 
     private postState(): void {
-        this.view?.webview.postMessage({ type: 'stateUpdated', state: this.state });
+        if (!this.ready || !this.view?.visible || this.awaitingRender !== undefined) return;
+        if (this.statePending || this.summaryPending) {
+            const revision = ++this.revision;
+            this.awaitingRender = revision;
+            const message = this.statePending
+                ? { type: 'stateUpdated', state: this.state, revision }
+                : { type: 'runSummaryUpdated', runSummary: this.state.runSummary, revision };
+            this.statePending = false;
+            this.summaryPending = false;
+            const retryOnNextUpdate = () => {
+                if (this.awaitingRender === revision) {
+                    this.awaitingRender = undefined;
+                    this.statePending = true;
+                }
+            };
+            void this.view.webview.postMessage(message).then(delivered => {
+                if (!delivered) retryOnNextUpdate();
+            }, retryOnNextUpdate);
+        } else if (this.revealId) {
+            void this.view.webview.postMessage({ type: 'revealNode', id: this.revealId });
+            this.revealId = undefined;
+        }
     }
 
     private async handleMessage(message: WebviewMessage): Promise<void> {
         switch (message.type) {
             case 'ready':
+                this.ready = true;
+                this.awaitingRender = undefined;
+                this.statePending = true;
                 this.postState();
+                break;
+            case 'stateRendered':
+                if (message.revision === this.awaitingRender) {
+                    this.awaitingRender = undefined;
+                    this.postState();
+                }
                 break;
             case 'refresh':
                 await this.handlers.refresh();
@@ -188,10 +237,19 @@ export class CustomTestWebviewProvider implements vscode.WebviewViewProvider {
                 if (message.ids?.length) { await this.handlers.runNodes(message.ids); }
                 break;
             case 'selectNode':
-                if (message.id) { await this.handlers.selectNode(message.id); }
+                if (message.id) {
+                    this.state = { ...this.state, selectedId: message.id };
+                    await this.handlers.selectNode(message.id);
+                }
                 break;
             case 'setExpanded':
-                if (message.id) { await this.handlers.setExpanded(message.id, Boolean(message.expanded)); }
+                if (message.id) {
+                    const ids = new Set(this.state.expandedIds);
+                    if (message.expanded) ids.add(message.id);
+                    else ids.delete(message.id);
+                    this.state = { ...this.state, expandedIds: [...ids] };
+                    await this.handlers.setExpanded(message.id, Boolean(message.expanded));
+                }
                 break;
             case 'copy':
                 await this.handlers.copy(message.kind ?? 'path', message.id);
@@ -1362,10 +1420,10 @@ export class CustomTestWebviewProvider implements vscode.WebviewViewProvider {
                 const previousTop = treeEl.scrollTop;
                 state = message.state || state;
                 expandedIdSet = new Set(state.expandedIds || []);
-                const visibleEntries = state.viewMode === 'list'
+                flatRows = state.viewMode === 'list'
                     ? flattenListRoots(state.roots || [])
                     : flattenRoots(state.roots || []);
-                const visibleIds = new Set(visibleEntries
+                const visibleIds = new Set(flatRows
                     .filter(entry => entry.node)
                     .map(entry => entry.node.id));
                 selectedNodeIds = new Set(Array.from(selectedNodeIds).filter(id => visibleIds.has(id)));
@@ -1377,10 +1435,11 @@ export class CustomTestWebviewProvider implements vscode.WebviewViewProvider {
                 }
                 hideNodeTooltip();
                 render(previousTop);
+                post('stateRendered', { revision: message.revision });
             } else if (message.type === 'runSummaryUpdated') {
                 state = { ...state, runSummary: message.runSummary || state.runSummary };
                 hideNodeTooltip();
-                renderSummary();
+                post('stateRendered', { revision: message.revision });
             } else if (message.type === 'revealNode' && message.id) {
                 revealNodeInView(message.id);
             }
@@ -1401,7 +1460,7 @@ export class CustomTestWebviewProvider implements vscode.WebviewViewProvider {
             renderProfileButton();
             renderSummary();
             renderFilterError();
-            renderRows(previousTop);
+            renderRows(previousTop, flatRows);
         }
 
         function renderFilterSuggestions() {
@@ -1836,7 +1895,7 @@ export class CustomTestWebviewProvider implements vscode.WebviewViewProvider {
             left.appendChild(withInternalTooltip(
                 statuses,
                 'summary-statuses',
-                summaryStatusesTooltip(stats, total),
+                () => summaryStatusesTooltip(stats, total),
             ));
             const right = document.createElement('div');
             right.className = 'summary-right';
@@ -1992,7 +2051,7 @@ export class CustomTestWebviewProvider implements vscode.WebviewViewProvider {
             }
         }
 
-        function renderRows(previousTop) {
+        function renderRows(previousTop, preparedRows) {
             rowsEl.replaceChildren();
             const listMode = state.viewMode === 'list';
             applyRowPartVisibility(listMode);
@@ -2000,7 +2059,7 @@ export class CustomTestWebviewProvider implements vscode.WebviewViewProvider {
             treeEl.setAttribute('aria-label', listMode
                 ? 'Maven Test Explorer list'
                 : 'Maven Test Explorer tree');
-            flatRows = listMode ? flattenListRoots(state.roots || []) : flattenRoots(state.roots || []);
+            flatRows = preparedRows || (listMode ? flattenListRoots(state.roots || []) : flattenRoots(state.roots || []));
             activeGuideParentId = listMode ? undefined : selectedParentId();
             renderedRowStart = -1;
             renderedRowEnd = -1;
@@ -3260,6 +3319,7 @@ export class CustomTestWebviewProvider implements vscode.WebviewViewProvider {
 
 interface WebviewMessage {
     type: string;
+    revision?: number;
     id?: string;
     ids?: string[];
     value?: string;

@@ -1,17 +1,15 @@
 import * as vscode from 'vscode';
 import { JAVA_TEST_GLOB } from './constants';
-import { scanJavaTestFiles, TestClassInfo } from './javaTestScanner';
 import { isPathInside } from './mavenModule';
 
 /**
- * Scans all Java test source files inside the given module directory.
- * Returns one TestClassInfo per class (including @Nested inner classes).
+ * List sources in stable order without crossing into nested Maven modules.
  */
-export async function scanTestFiles(
+export async function findTestFiles(
     moduleDir: string,
     globs: readonly string[] = [JAVA_TEST_GLOB],
     excludedModuleDirs: readonly string[] = [],
-): Promise<TestClassInfo[]> {
+): Promise<string[]> {
     const paths = new Set<string>();
 
     for (const glob of globs) {
@@ -24,7 +22,7 @@ export async function scanTestFiles(
             paths.add(uri.fsPath);
         }
     }
-    return scanJavaTestFiles([...paths].sort((a, b) => normalizePath(a).localeCompare(normalizePath(b))));
+    return [...paths].sort((a, b) => normalizePath(a).localeCompare(normalizePath(b)));
 }
 
 function normalizePath(filePath: string): string {

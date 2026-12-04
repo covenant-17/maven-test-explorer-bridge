@@ -13,8 +13,8 @@ import {
     parseMavenPom,
     resolveModuleForResult,
 } from './mavenModule';
-import type { TestClassInfo } from './javaTestScanner';
-import { scanTestFiles } from './workspaceTestScanner';
+import { ModuleTestIndex, sourcePathKey, type TestClassInfo } from './javaTestScanner';
+import { findTestFiles } from './workspaceTestScanner';
 import { parseReportFile, SuiteResult, TestCaseResult } from './surefireParser';
 import { InlineTestBridge } from './inlineTestBridge';
 import { publishResults } from './resultPublisher';
@@ -138,6 +138,8 @@ interface FailedClassTarget {
 let outputChannel: MavenOutputChannel;
 let currentModules: MavenModule[] = [];
 let modulesWithClasses: ModuleClasses[] = [];
+let sourceIndexes = new Map<string, ModuleTestIndex>();
+let discoveryQueue = Promise.resolve();
 let currentTree: CustomTreeSnapshot = emptyTree();
 let activeFilterExpression = '';
 let activeSortMode: CustomSortMode = 'location';
@@ -166,6 +168,7 @@ let activeProfileErrors: string[] = [];
 let activeProfilesResolving = false;
 let activeProfileResolutionGeneration = 0;
 let runStatusBarItem: vscode.StatusBarItem;
+let progressUpdateTimer: NodeJS.Timeout | undefined;
 let activeViewProgress: vscode.Progress<{ message?: string; increment?: number }> | undefined;
 let resolveViewProgress: (() => void) | undefined;
 
@@ -267,11 +270,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         }
     }));
 
-    currentModules = await discoverModules();
+    await refresh(context, false);
     if (currentModules.length === 0) {
         vscode.window.showInformationMessage('Maven Test Explorer: No pom.xml detected in workspace.');
     }
-    await refresh(context, false);
     removeStaleDescriptors();
     const workspaceFolders = vscode.workspace.workspaceFolders?.map((folder) => folder.uri.fsPath) ?? [];
     if (workspaceFolders.length > 0) {
@@ -299,7 +301,23 @@ export function deactivate(): void {
     agentBridgeServer = undefined;
 }
 
-async function refresh(context: vscode.ExtensionContext, showMessage: boolean): Promise<void> {
+function queueDiscovery(work: () => Promise<void>): Promise<void> {
+    const result = discoveryQueue.then(work);
+    discoveryQueue = result.catch(error => outputChannel.error(`[Discovery] ${String(error)}`));
+    return result;
+}
+
+function refresh(context: vscode.ExtensionContext, showMessage: boolean): Promise<void> {
+    return queueDiscovery(() => refreshWorkspace(context, showMessage));
+}
+
+function moduleSourceFiles(module: MavenModule, globs: readonly string[]): Promise<string[]> {
+    const nestedDirs = currentModules.filter(candidate => candidate.key !== module.key
+        && isPathInside(module.moduleDir, candidate.moduleDir)).map(candidate => candidate.moduleDir);
+    return findTestFiles(module.moduleDir, globs, nestedDirs);
+}
+
+async function refreshWorkspace(context: vscode.ExtensionContext, showMessage: boolean): Promise<void> {
     const settings = readSettings();
     restoreResultCacheIfNeeded(context);
     currentModules = await discoverModules();
@@ -307,22 +325,28 @@ async function refresh(context: vscode.ExtensionContext, showMessage: boolean): 
     if (pruneResultCacheForModules(currentModules) > 0) {
         await saveResultCache(context);
     }
-    modulesWithClasses = [];
+    const nextModules: ModuleClasses[] = [];
+    const nextIndexes = new Map<string, ModuleTestIndex>();
     for (const module of currentModules) {
-        const nestedModuleDirs = currentModules
-            .filter((candidate) => candidate.key !== module.key && isPathInside(module.moduleDir, candidate.moduleDir))
-            .map((candidate) => candidate.moduleDir);
-        const classes = await scanTestFiles(module.moduleDir, settings.testSourceGlobs, nestedModuleDirs);
-        modulesWithClasses.push({ module, classes });
+        const index = new ModuleTestIndex();
+        const classes = index.scan(await moduleSourceFiles(module, settings.testSourceGlobs));
+        nextModules.push({ module, classes });
+        nextIndexes.set(module.key, index);
         outputChannel.debug(`[Discovery] ${module.artifactId}: ${classes.length} test class(es)`);
     }
-    inlineTestBridge.buildTree(modulesWithClasses);
-    inlineResultFingerprint = '';
-    rebuildTree();
+    sourceIndexes = nextIndexes;
+    publishDiscovery(nextModules);
     void refreshEffectiveProfiles();
     if (showMessage) {
         vscode.window.showInformationMessage('Maven Test Explorer: Test tree refreshed.');
     }
+}
+
+function publishDiscovery(modules: ModuleClasses[]): void {
+    modulesWithClasses = modules;
+    inlineTestBridge.buildTree(modules);
+    inlineResultFingerprint = '';
+    rebuildTree();
 }
 
 function rebuildTree(): void {
@@ -935,15 +959,13 @@ async function runTargets(
                         onClassStarted: (className) => {
                             currentRunClasses.add(className);
                             runCoordinator.classStarted(className);
-                            updateRunProgressIndicators();
-                            provider?.updateRunSummary(buildWebviewRunSummary());
+                            scheduleRunProgressUpdate();
                         },
                         onClassCompleted: (className) => {
                             currentRunClasses.delete(className);
                             completedRunClasses.add(className);
                             runCoordinator.classCompleted(className);
-                            updateRunProgressIndicators();
-                            provider?.updateRunSummary(buildWebviewRunSummary());
+                            scheduleRunProgressUpdate();
                         },
                     },
                 );
@@ -1069,6 +1091,15 @@ function startRunProgressIndicators(): void {
     updateRunProgressIndicators();
 }
 
+function scheduleRunProgressUpdate(): void {
+    if (progressUpdateTimer) return;
+    progressUpdateTimer = setTimeout(() => {
+        progressUpdateTimer = undefined;
+        updateRunProgressIndicators();
+        provider?.updateRunSummary(buildWebviewRunSummary());
+    }, 150);
+}
+
 function updateRunProgressIndicators(): void {
     if (!running || !runStatusBarItem) {
         return;
@@ -1081,6 +1112,8 @@ function updateRunProgressIndicators(): void {
 }
 
 function stopRunProgressIndicators(): void {
+    clearTimeout(progressUpdateTimer);
+    progressUpdateTimer = undefined;
     runStatusBarItem?.hide();
     const resolve = resolveViewProgress;
     resolveViewProgress = undefined;
@@ -1607,7 +1640,8 @@ function startRuntimeReportPolling(
         }
     };
 
-    const timer = setInterval(scan, 350);
+    // Batch bursts of Surefire reports. The caller flushes immediately on Maven exit.
+    const timer = setInterval(scan, 1000);
     return {
         flush: scan,
         results: () => Array.from(changedResults.values()),
@@ -2127,20 +2161,55 @@ async function mavenCommandForNode(node: CustomTestNode): Promise<string | undef
 function registerJavaAutoRefresh(context: vscode.ExtensionContext): void {
     let refreshDebounce: NodeJS.Timeout | undefined;
     let watchers: vscode.FileSystemWatcher[] = [];
-    const schedule = () => {
+    // A create/delete pair from an atomic save must still reconcile final membership.
+    const pending = new Map<string, boolean>();
+    const flush = async () => {
+        const changes = new Map(pending);
+        pending.clear();
+        const nextModules = [...modulesWithClasses];
+        const byDepth = [...currentModules].sort((a, b) => b.moduleDir.length - a.moduleDir.length);
+        const byModule = new Map<string, Map<string, boolean>>();
+        for (const [file, membershipChanged] of changes) {
+            const owner = byDepth.find(module => isPathInside(module.moduleDir, file));
+            if (!owner) continue;
+            const batch = byModule.get(owner.key) ?? new Map<string, boolean>();
+            batch.set(file, membershipChanged);
+            byModule.set(owner.key, batch);
+        }
+        let changed = false;
+        for (const [position, entry] of nextModules.entries()) {
+            const batch = byModule.get(entry.module.key);
+            if (!batch) continue;
+            const index = sourceIndexes.get(entry.module.key)!;
+            const paths = new Set(batch.keys());
+            const classes = [...batch.values()].includes(true)
+                ? index.scan(await moduleSourceFiles(entry.module, readSettings().testSourceGlobs), paths)
+                : index.rescanChanged(paths);
+            if (classes !== entry.classes) {
+                nextModules[position] = { ...entry, classes };
+                changed = true;
+            }
+        }
+        if (changed) publishDiscovery(nextModules);
+    };
+    const schedule = (uri: vscode.Uri, membershipChanged: boolean) => {
         const settings = readSettings();
         if (!settings.autoRefreshOnSave) {
             return;
         }
+        const file = sourcePathKey(uri.fsPath);
+        pending.set(file, membershipChanged || pending.get(file) === true);
         if (refreshDebounce) {
             clearTimeout(refreshDebounce);
         }
         refreshDebounce = setTimeout(() => {
-                outputChannel.debug('[Extension] Test file change detected, refreshing custom tree...');
-            void refresh(context, false);
+            refreshDebounce = undefined;
+            void queueDiscovery(flush);
         }, settings.autoRefreshDebounceMs);
     };
     const rebuildWatchers = (): void => {
+        clearTimeout(refreshDebounce);
+        pending.clear();
         for (const watcher of watchers) watcher.dispose();
         watchers = [];
         const settings = readSettings();
@@ -2149,9 +2218,9 @@ function registerJavaAutoRefresh(context: vscode.ExtensionContext): void {
         }
         for (const glob of new Set(settings.testSourceGlobs)) {
             const watcher = vscode.workspace.createFileSystemWatcher(glob);
-            watcher.onDidCreate(schedule);
-            watcher.onDidChange(schedule);
-            watcher.onDidDelete(schedule);
+            watcher.onDidCreate(uri => schedule(uri, true));
+            watcher.onDidChange(uri => schedule(uri, false));
+            watcher.onDidDelete(uri => schedule(uri, true));
             watchers.push(watcher);
         }
     };
@@ -2162,7 +2231,8 @@ function registerJavaAutoRefresh(context: vscode.ExtensionContext): void {
                 || event.affectsConfiguration('mavenTestExplorer.testSourceGlobs')) {
                 rebuildWatchers();
             }
-            if (event.affectsConfiguration('mavenTestExplorer.testSourceGlobs')) {
+            if (event.affectsConfiguration('mavenTestExplorer.testSourceGlobs')
+                || (event.affectsConfiguration('mavenTestExplorer.autoRefreshOnSave') && readSettings().autoRefreshOnSave)) {
                 void refresh(context, false);
             }
         }),

@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import { isDeepStrictEqual } from 'node:util';
 
 export interface SourceAnnotation {
     readonly name: string;
@@ -85,11 +86,39 @@ function maskJavaLiteralsAndComments(source: string) {
 }
 
 export function scanJavaTestFiles(filePaths: readonly string[]): TestClassInfo[] {
-    const declarations: TestClassInfo[] = [];
-    for (const filePath of filePaths) {
-        declarations.push(...parseJavaTestFile(filePath));
+    return new ModuleTestIndex().scan(filePaths);
+}
+
+/** Keep raw declarations per file so edits to a base class also update its consumers. */
+export class ModuleTestIndex {
+    private declarations = new Map<string, TestClassInfo[]>();
+    private classes: TestClassInfo[] = [];
+
+    rescanChanged(changedPaths: ReadonlySet<string>): TestClassInfo[] {
+        return this.scan([...this.declarations.keys()], changedPaths);
     }
-    return resolveTestContracts(declarations);
+
+    scan(filePaths: readonly string[], changedPaths?: ReadonlySet<string>): TestClassInfo[] {
+        const next = new Map<string, TestClassInfo[]>();
+        let changed = filePaths.length !== this.declarations.size;
+        for (const filePath of filePaths) {
+            const previous = this.declarations.get(filePath);
+            if (previous && changedPaths && !changedPaths.has(sourcePathKey(filePath))) {
+                next.set(filePath, previous);
+                continue;
+            }
+            const parsed = parseJavaTestFile(filePath);
+            next.set(filePath, parsed);
+            if (!isDeepStrictEqual(previous, parsed)) changed = true;
+        }
+        this.declarations = next;
+        if (changed) this.classes = resolveTestContracts(Array.from(next.values()).flat());
+        return this.classes;
+    }
+}
+
+export function sourcePathKey(filePath: string): string {
+    return process.platform === 'win32' ? filePath.toLowerCase() : filePath;
 }
 
 /**
@@ -326,11 +355,9 @@ function resolveTestContracts(declarations: readonly TestClassInfo[]): TestClass
         .map((item) => buildFqcn(item.packageName, item.className)));
 
     // Keep empty outer containers when their @Nested descendants contain tests.
-    for (const item of resolved) {
-        const fqcn = buildFqcn(item.packageName, item.className);
-        if (Array.from(includedNames).some((included) => included.startsWith(`${fqcn}$`))) {
-            includedNames.add(fqcn);
-        }
+    for (const fqcn of includedNames) {
+        const nested = fqcn.lastIndexOf('$');
+        if (nested >= 0) includedNames.add(fqcn.slice(0, nested));
     }
     return resolved.filter((item) => includedNames.has(buildFqcn(item.packageName, item.className)));
 }
