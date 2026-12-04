@@ -2,7 +2,7 @@
   "name": "maven-test-explorer-bridge",
   "displayName": "Maven Test Explorer Bridge",
   "description": "Custom Maven/Surefire test explorer for the VS Code Testing sidebar.",
-  "version": "1.1.13",
+  "version": "1.1.14",
   "publisher": "covenant-17",
   "license": "MIT",
   "icon": "icon-17-128.png",
@@ -479,6 +479,11 @@
             "type": "string",
             "default": "clean test",
             "description": "Maven goals used by Run All Tests, for example 'clean test'. Class, method, and grouped runs use Test Class Command Template instead."
+          },
+          "mavenTestExplorer.agent.nonRecursive": {
+            "type": "boolean",
+            "default": true,
+            "description": "Automatically add -N to scoped Agent Bridge runs. Maven project selection, also-make or alternate POM arguments suppress the automatic flag."
           },
           "mavenTestExplorer.agentDefaultCommand": {
             "type": "string",

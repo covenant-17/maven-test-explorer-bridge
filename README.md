@@ -6,7 +6,7 @@
 
 > Run Java tests with Maven and inspect Surefire/Failsafe results in a dedicated VS Code Testing-sidebar view — no Microsoft Java Test Runner required.
 
-[![Version](https://img.shields.io/badge/version-1.1.13-brightgreen)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.1.14-brightgreen)](CHANGELOG.md)
 [![VS Code Engine](https://img.shields.io/badge/vscode-%5E1.84.0-blue)](https://code.visualstudio.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Visual Studio Marketplace](https://img.shields.io/badge/Marketplace-Install-blue)](https://marketplace.visualstudio.com/items?itemName=covenant-17.maven-test-explorer-bridge)
@@ -135,6 +135,7 @@ VS Code may prefix these titles with the **Maven Test Explorer** command categor
 |---|---|---|
 | `mavenTestExplorer.defaultCommand` | `"clean test"` | Goals used by Run All |
 | `mavenTestExplorer.agentDefaultCommand` | `"test"` | Safe default goals used by Agent Bridge all-scope runs |
+| `mavenTestExplorer.agent.nonRecursive` | `true` | Automatically add `-N` to scoped Agent Bridge runs |
 | `mavenTestExplorer.defaultProfiles` | `[]` | Profiles added to every Maven invocation; the profile picker writes its selection here |
 | `mavenTestExplorer.additionalArgs` | `""` | Extra arguments added to every Maven invocation |
 | `mavenTestExplorer.clearReportsBeforeRun` | `true` | Remove old matching XML reports before an extension-started run |
@@ -182,12 +183,15 @@ node mteb-cli.cjs profiles --workspace . --profile local --profile parallel --js
 node mteb-cli.cjs profiles --workspace . --clear --json
 node mteb-cli.cjs run --workspace . --goal test --profile parallel --property HEADLESS=true --json
 node mteb-cli.cjs run --workspace . --test LoginTest --test ProfileMenuNavigationTest --property HEADLESS=true --json
+node mteb-cli.cjs run --workspace . --test LoginTest --arg -f --arg ../pom.xml --arg -pl --arg :consumer --arg -am
 node mteb-cli.cjs wait --workspace . --run <run-id> --timeout 300 --json
 node mteb-cli.cjs output --workspace . --run <run-id> --tail 200 --json
 node mteb-cli.cjs stop --workspace . --run <run-id> --json
 ```
 
 Running the CLI without arguments, with `--help`, or as `<command> --help` prints the complete command and option reference. Agent Bridge defaults are intentionally separate from interactive UI defaults: agents use `test` and preserve existing reports unless the request or workspace configuration explicitly opts into cleanup. Preserved reports remain on disk, while only XML files created or changed during the managed run contribute to that run's result.
+
+To skip automatic `-N` for one scoped run, pass `--recursive` to the CLI or `"nonRecursive": false` to the MCP tool `maven_tests_start`. The bridge also skips automatic `-N` when the Maven arguments include `-pl` / `--projects`, `-am` / `--also-make`, or `-f` / `--file`. This applies to both workspace arguments and per-run arguments. Explicit `-N` or `--non-recursive` arguments are passed through.
 
 The bundled stdio MCP server provides these tools:
 

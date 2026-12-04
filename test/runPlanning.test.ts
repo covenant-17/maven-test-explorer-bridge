@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+    buildAgentRunArgs,
     determineRunOutcome,
     ensureNonRecursiveArgs,
     MavenExecutionRecord,
@@ -19,6 +20,29 @@ test('adds non-recursive mode only to scoped Maven commands', () => {
     assert.deepEqual(ensureNonRecursiveArgs(['mvn', '-N', 'test'], true), ['mvn', '-N', 'test']);
     assert.deepEqual(ensureNonRecursiveArgs(['mvn', '--non-recursive', 'test'], true), ['mvn', '--non-recursive', 'test']);
     assert.deepEqual(ensureNonRecursiveArgs(['mvn', 'test'], false), ['mvn', 'test']);
+});
+
+test('scoped agent runs honor the automatic flag and preserve explicit Maven arguments', () => {
+    const args = ['mvn', '-Dtest=Example#works', 'test'];
+    const properties = ['-Dnote=--projects', '-fae'];
+    assert.deepEqual(buildAgentRunArgs(args, properties, true), ['mvn', '-N', ...properties, ...args.slice(1)]);
+    assert.deepEqual(buildAgentRunArgs(args, [], false), args);
+    for (const enabled of [true, false]) {
+        assert.deepEqual(buildAgentRunArgs(args, ['-N'], enabled), ['mvn', '-N', ...args.slice(1)]);
+    }
+});
+
+test('reactor flags from the request or configured command suppress automatic -N', () => {
+    const selector = '-Dtest=VerifyEmailTest#shouldOpenVerifyEmailPageAfterCredentials';
+    for (const flags of [
+        ['-f', '../pom.xml', '-pl', ':consumer', '-am'],
+        ['-pl', ':consumer'], ['--projects=:consumer'], ['--projects', ':consumer'],
+        ['-am'], ['--also-make'], ['-f', '../pom.xml'], ['--file=../pom.xml'], ['--file', '../pom.xml'],
+    ]) {
+        const expected = ['mvn', ...flags, selector, 'test'];
+        assert.deepEqual(buildAgentRunArgs(['mvn', selector, 'test'], flags, true), expected);
+        assert.deepEqual(buildAgentRunArgs(expected, [], true), expected);
+    }
 });
 
 test('uses cancelled > failed > completed outcome precedence', () => {

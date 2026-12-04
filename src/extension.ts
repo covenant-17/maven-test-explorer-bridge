@@ -28,7 +28,7 @@ import {
     tokenizeArgs,
 } from './mavenRunner';
 import { readSettings } from './settings';
-import { determineRunOutcome, MavenExecutionRecord, reportsStillMatchLastRun } from './runPlanning';
+import { buildAgentRunArgs, determineRunOutcome, ensureNonRecursiveArgs, MavenExecutionRecord, reportsStillMatchLastRun } from './runPlanning';
 import { fullPathForNode } from './sourceReference';
 import {
     CMD_REVEAL_IN_CUSTOM_EXPLORER,
@@ -126,6 +126,7 @@ interface RunInvocationOptions {
     readonly profiles?: readonly string[];
     readonly goals?: readonly string[];
     readonly extraArgs?: readonly string[];
+    readonly nonRecursive?: boolean;
     readonly cleanReports?: boolean;
 }
 
@@ -879,24 +880,22 @@ async function runTargets(
                 }
                 args = buildRunAllArgs(
                     { ...settings, mavenExecutable: resolveExecutable(settings, target.module.moduleDir) },
-                    target.mode === 'module',
                 );
             } else if (historyLabel === 'Re-run Failed') {
                 args = buildRerunFailedArgs(
                     { ...settings, mavenExecutable: resolveExecutable(settings, target.module.moduleDir) },
                     target.classNames,
-                    true,
                 );
             } else {
                 args = buildRunClassArgs(
                     { ...settings, mavenExecutable: resolveExecutable(settings, target.module.moduleDir) },
                     normalizeClassTargets(target.classNames).join(','),
-                    true,
                 );
             }
-            if (invocation.extraArgs && invocation.extraArgs.length > 0) {
-                args = [args[0], ...invocation.extraArgs, ...args.slice(1)];
-            }
+            const scoped = target.mode === 'module';
+            args = invocation.source === 'agent'
+                ? buildAgentRunArgs(args, invocation.extraArgs ?? [], scoped && (invocation.nonRecursive ?? settings.agentNonRecursive))
+                : ensureNonRecursiveArgs(args, scoped);
             runCoordinator.setExecution(args, target.module.moduleDir);
             runCoordinator.appendOutput(`[Maven] Running in: ${target.module.moduleDir}\n[Maven] Command: ${args.join(' ')}\n`);
             provider?.updateRunSummary(buildWebviewRunSummary());
@@ -1335,6 +1334,7 @@ async function handleAgentRequest(context: vscode.ExtensionContext, request: Age
                 goals: startRequest.goals,
                 profiles: startRequest.profiles,
                 extraArgs,
+                nonRecursive: startRequest.nonRecursive,
                 cleanReports: startRequest.cleanReports,
             }).catch((error: unknown) => {
                 outputChannel.error(`[Agent Bridge] Run failed: ${String(error)}`);
@@ -1362,6 +1362,7 @@ function agentConfiguration(): AgentConfigurationSnapshot {
             goals: settings.agentDefaultCommand.split(/\s+/).filter(Boolean),
             profiles: [...settings.defaultProfiles],
             additionalArgs: settings.additionalArgs,
+            nonRecursive: settings.agentNonRecursive,
             cleanReports: settings.agentClearReportsBeforeRun,
         },
         mavenProfiles: {

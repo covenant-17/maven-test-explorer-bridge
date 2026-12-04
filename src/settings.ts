@@ -4,6 +4,7 @@ import {
     CONFIG_MAVEN_EXECUTABLE,
     CONFIG_DEFAULT_COMMAND,
     CONFIG_AGENT_DEFAULT_COMMAND,
+    CONFIG_AGENT_NON_RECURSIVE,
     CONFIG_DEFAULT_PROFILES,
     CONFIG_ADDITIONAL_ARGS,
     CONFIG_REPORT_GLOBS,
@@ -28,6 +29,7 @@ export interface ExtensionSettings {
     readonly mavenExecutable: string;
     readonly defaultCommand: string;
     readonly agentDefaultCommand: string;
+    readonly agentNonRecursive: boolean;
     readonly defaultProfiles: readonly string[];
     readonly additionalArgs: string;
     readonly reportGlobs: readonly string[];
@@ -50,6 +52,7 @@ export function readSettings(): ExtensionSettings {
         mavenExecutable: cfg.get<string>(CONFIG_MAVEN_EXECUTABLE, 'mvn'),
         defaultCommand: cfg.get<string>(CONFIG_DEFAULT_COMMAND, 'clean test'),
         agentDefaultCommand: cfg.get<string>(CONFIG_AGENT_DEFAULT_COMMAND, 'test'),
+        agentNonRecursive: cfg.get<boolean>(CONFIG_AGENT_NON_RECURSIVE, true),
         defaultProfiles: cfg.get<string[]>(CONFIG_DEFAULT_PROFILES, []),
         additionalArgs: cfg.get<string>(CONFIG_ADDITIONAL_ARGS, ''),
         reportGlobs: cfg.get<string[]>(CONFIG_REPORT_GLOBS, [SUREFIRE_GLOB, FAILSAFE_GLOB]),

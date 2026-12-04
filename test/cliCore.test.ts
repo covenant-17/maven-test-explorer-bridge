@@ -5,7 +5,7 @@ import { buildStartRequest, exitCodeFor, helpText, parseArguments } from '../src
 test('general help documents every command and agent run option', () => {
     const help = helpText();
     for (const value of ['status', 'config', 'profiles', 'run', 'output', 'wait', 'stop']) assert.match(help, new RegExp(value));
-    for (const flag of ['--test', '--module', '--goal', '--profile', '--property', '--arg', '--clean-reports', '--no-clean-reports']) {
+    for (const flag of ['--test', '--module', '--goal', '--profile', '--property', '--arg', '--recursive', '--clean-reports', '--no-clean-reports']) {
         assert.match(help, new RegExp(flag));
     }
 });
@@ -30,9 +30,17 @@ test('parses repeatable run options and report preservation', () => {
         profiles: undefined,
         properties: { HEADLESS: 'true' },
         additionalArgs: undefined,
+        nonRecursive: undefined,
         cleanReports: false,
         label: undefined,
     });
+});
+
+test('requests a recursive run and forwards long Maven options verbatim', () => {
+    const parsed = parseArguments(['run', '--recursive', '--arg', '--projects', '--arg', ':consumer', '--arg', '--also-make']);
+    const request = buildStartRequest(parsed.options);
+    assert.equal(request.nonRecursive, false);
+    assert.deepEqual(request.additionalArgs, ['--projects', ':consumer', '--also-make']);
 });
 
 test('validates wait arguments and conflicting cleanup flags', () => {

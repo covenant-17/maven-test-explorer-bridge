@@ -45,6 +45,7 @@ server.registerTool('maven_tests_start', {
         profiles: z.array(z.string()).optional(),
         properties: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
         additionalArgs: z.array(z.string()).optional(),
+        nonRecursive: z.boolean().optional().describe('Set to false to skip automatic -N for this scoped run.'),
         cleanReports: z.boolean().optional(),
         label: z.string().optional(),
     },
@@ -57,6 +58,7 @@ server.registerTool('maven_tests_start', {
     profiles: input.profiles,
     properties: input.properties,
     additionalArgs: input.additionalArgs,
+    nonRecursive: input.nonRecursive,
     cleanReports: input.cleanReports,
     label: input.label,
 }));

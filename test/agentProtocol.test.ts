@@ -9,6 +9,7 @@ test('validates a structured parallel Maven request', () => {
         profiles: ['parallel'],
         properties: { HEADLESS: true, retries: 2 },
         additionalArgs: ['-DforkCount=4'],
+        nonRecursive: false,
         cleanReports: true,
         label: 'Agent run',
     }), {
@@ -17,9 +18,16 @@ test('validates a structured parallel Maven request', () => {
         profiles: ['parallel'],
         properties: { HEADLESS: true, retries: 2 },
         additionalArgs: ['-DforkCount=4'],
+        nonRecursive: false,
         cleanReports: true,
         label: 'Agent run',
     });
+});
+
+test('accepts only booleans for the optional recursion override', () => {
+    assert.equal(validateStartRunRequest({}).nonRecursive, undefined);
+    assert.equal(validateStartRunRequest({ nonRecursive: true }).nonRecursive, true);
+    assert.throws(() => validateStartRunRequest({ nonRecursive: 'false' }), /nonRecursive must be a boolean/);
 });
 
 test('rejects newlines and invalid Maven property names', () => {

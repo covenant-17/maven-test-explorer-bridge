@@ -26,6 +26,7 @@ export interface AgentStartRunRequest {
     readonly profiles?: readonly string[];
     readonly properties?: Readonly<Record<string, string | number | boolean>>;
     readonly additionalArgs?: readonly string[];
+    readonly nonRecursive?: boolean;
     readonly cleanReports?: boolean;
     readonly label?: string;
 }
@@ -67,6 +68,7 @@ export interface AgentConfigurationSnapshot {
         readonly goals: readonly string[];
         readonly profiles: readonly string[];
         readonly additionalArgs: string;
+        readonly nonRecursive: boolean;
         readonly cleanReports: boolean;
     };
     readonly mavenProfiles: {
@@ -139,6 +141,10 @@ export function validateStartRunRequest(value: unknown): AgentStartRunRequest {
     }
     const profiles = optionalStringArray(value.profiles, 'profiles', false);
     const additionalArgs = optionalStringArray(value.additionalArgs, 'additionalArgs', true);
+    const nonRecursive = value.nonRecursive;
+    if (nonRecursive !== undefined && typeof nonRecursive !== 'boolean') {
+        throw new Error('nonRecursive must be a boolean.');
+    }
     const cleanReports = value.cleanReports;
     if (cleanReports !== undefined && typeof cleanReports !== 'boolean') {
         throw new Error('cleanReports must be a boolean.');
@@ -166,7 +172,7 @@ export function validateStartRunRequest(value: unknown): AgentStartRunRequest {
             properties[key] = propertyValue as string | number | boolean;
         }
     }
-    return { scope, goals, profiles, properties, additionalArgs, cleanReports, label };
+    return { scope, goals, profiles, properties, additionalArgs, nonRecursive, cleanReports, label };
 }
 
 function validateScope(value: unknown): AgentRunScope | undefined {

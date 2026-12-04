@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.14] - 2026-12-04
+
+### Fixed
+
+- Scoped Agent Bridge runs can now select modules through an aggregator POM. The bridge skips automatic `-N` when Maven arguments include `-f` / `--file`, `-pl` / `--projects`, or `-am` / `--also-make`.
+- To disable automatic `-N` for other scoped runs, set `mavenTestExplorer.agent.nonRecursive` to `false`. For one run, use CLI `--recursive` or pass `"nonRecursive": false` to the MCP tool `maven_tests_start`.
+
 ## [1.1.13] - 2026-12-01
 
 ### Fixed

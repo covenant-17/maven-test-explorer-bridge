@@ -13,6 +13,16 @@ export function ensureNonRecursiveArgs(args: readonly string[], enabled: boolean
     return [args[0], '-N', ...args.slice(1)];
 }
 
+const reactorOptions = new Set(['-pl', '--projects', '-am', '--also-make', '-f', '--file']);
+
+export function buildAgentRunArgs(baseArgs: readonly string[], extraArgs: readonly string[], nonRecursive: boolean): string[] {
+    if (baseArgs.length === 0) return [];
+    const [executable, ...configuredArgs] = baseArgs;
+    const args = [...extraArgs, ...configuredArgs];
+    const hasReactorOption = args.some(arg => reactorOptions.has(arg.split('=', 1)[0]));
+    return ensureNonRecursiveArgs([executable, ...args], nonRecursive && !hasReactorOption);
+}
+
 export function determineRunOutcome(
     cancelled: boolean,
     executions: readonly MavenExecutionRecord[],

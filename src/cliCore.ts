@@ -15,7 +15,7 @@ const COMMAND_OPTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
     status: new Set(),
     config: new Set(),
     profiles: new Set(['profile', 'clear']),
-    run: new Set(['test', 'module', 'goal', 'profile', 'property', 'arg', 'clean-reports', 'no-clean-reports', 'label']),
+    run: new Set(['test', 'module', 'goal', 'profile', 'property', 'arg', 'recursive', 'clean-reports', 'no-clean-reports', 'label']),
     output: new Set(['run', 'tail']),
     wait: new Set(['run', 'timeout']),
     stop: new Set(['run']),
@@ -94,6 +94,7 @@ export function buildStartRequest(options: Map<string, string[]>): AgentStartRun
         profiles: optionalValues(options, 'profile'),
         properties: Object.keys(properties).length > 0 ? properties : undefined,
         additionalArgs: optionalValues(options, 'arg'),
+        nonRecursive: options.has('recursive') ? false : undefined,
         cleanReports: booleanOption(options, 'clean-reports'),
         label: first(options, 'label'),
     };
@@ -112,12 +113,12 @@ export function parseArguments(args: readonly string[]): ParsedArguments {
         if (!COMMON_OPTIONS.has(name) && !COMMAND_OPTIONS[command].has(name)) {
             throw new Error(`Unknown option for ${command}: --${name}`);
         }
-        if (name === 'json' || name === 'clean-reports' || name === 'no-clean-reports' || name === 'clear') {
+        if (name === 'json' || name === 'recursive' || name === 'clean-reports' || name === 'no-clean-reports' || name === 'clear') {
             options.set(name, ['true']);
             continue;
         }
         const value = args[++index];
-        if (value === undefined || value.startsWith('--')) throw new Error(`Missing value for --${name}.`);
+        if (value === undefined || (name !== 'arg' && value.startsWith('--'))) throw new Error(`Missing value for --${name}.`);
         options.set(name, [...(options.get(name) ?? []), value]);
     }
     if (command === 'wait') {
@@ -164,6 +165,7 @@ export function helpText(command?: string): string {
             '  --profile <profile>     Enable a Maven profile; repeatable',
             '  --property <KEY=VALUE>  Add a Maven property; repeatable',
             '  --arg <argument>        Add a raw Maven argument; repeatable',
+            '  --recursive             Skip automatic -N for this run',
             '  --clean-reports         Delete matching XML reports before the run',
             '  --no-clean-reports      Preserve existing XML reports before the run',
             '  --label <text>          Set the run label',
