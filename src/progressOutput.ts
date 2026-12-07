@@ -7,6 +7,7 @@ export function formatTestProgress(
     failed: number,
     skipped: number,
     remaining: number | undefined,
+    approximate = false,
 ): string {
     const parts = [
         `✓ ${passed} passed`,
@@ -14,7 +15,9 @@ export function formatTestProgress(
         `⊘ ${skipped} skipped`,
     ];
     if (remaining !== undefined) {
-        parts.push(`>> ${Math.max(0, remaining)} remaining`);
+        parts.push(remaining < 0
+            ? `>> +${-remaining} over plan`
+            : `>> ${approximate ? '~' : ''}${remaining} remaining`);
     }
     return `[Test Progress] ${parts.join(' │ ')}`;
 }

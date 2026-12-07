@@ -28,7 +28,7 @@ import {
     tokenizeArgs,
 } from './mavenRunner';
 import { readSettings } from './settings';
-import { buildAgentRunArgs, determineRunOutcome, ensureNonRecursiveArgs, MavenExecutionRecord, reportsStillMatchLastRun } from './runPlanning';
+import { buildAgentRunArgs, buildTestPlan, determineRunOutcome, ensureNonRecursiveArgs, MavenExecutionRecord, reportsStillMatchLastRun } from './runPlanning';
 import { fullPathForNode } from './sourceReference';
 import {
     CMD_REVEAL_IN_CUSTOM_EXPLORER,
@@ -118,7 +118,6 @@ interface RunTarget {
     mode: 'reactor' | 'module';
     classNames: readonly string[];
     runningNodeIds?: readonly string[];
-    expectedTestCount?: number;
 }
 
 interface RunInvocationOptions {
@@ -829,7 +828,7 @@ async function runTargets(
     }
     const executionTargets = targets.map((target) => ({
         ...target,
-        expectedTestCount: target.expectedTestCount ?? expectedTestCount(target.runningNodeIds ?? []),
+        plan: buildTestPlan(currentTree.nodesById, target.runningNodeIds ?? []),
     }));
     const baseSettings = readSettings();
     const defaultCommand = invocation.source === 'agent'
@@ -847,8 +846,10 @@ async function runTargets(
     if (settings.showOutputChannel) {
         outputChannel.show(true);
     }
+    const plannedTests = executionTargets.reduce((sum, target) => sum + target.plan.total, 0);
+    const estimate = executionTargets.some(target => target.plan.approximate) ? ' (estimated)' : '';
     outputChannel.appendLine(
-        `[Runner] Scope: ${executionTargets.length} Maven execution(s), ${currentModules.length} discovered module(s), ${executionTargets.reduce((sum, target) => sum + target.expectedTestCount, 0)} test(s): ${executionTargets.map((target) => target.module.moduleDir).join(', ')}`,
+        `[Runner] Scope: ${executionTargets.length} Maven execution(s), ${currentModules.length} discovered module(s), ${plannedTests} test(s)${estimate}: ${executionTargets.map((target) => target.module.moduleDir).join(', ')}`,
     );
     runCoordinator.start(
         invocation.source ?? 'webview',
@@ -949,7 +950,7 @@ async function runTargets(
                     args,
                     outputChannel,
                     cancellationSource.token,
-                    target.expectedTestCount,
+                    target.plan,
                     {
                         onProcessStarted: (pid) => {
                             runCoordinator.setPid(pid);
@@ -1126,25 +1127,6 @@ function stopRun(): void {
     }
     outputChannel.appendLine('[Runner] Stop requested by user.');
     activeCancellationSource.cancel();
-}
-
-function expectedTestCount(runningNodeIds: readonly string[]): number {
-    const selectedIds = new Set(runningNodeIds);
-    let total = 0;
-    for (const node of currentTree.nodesById.values()) {
-        if (!selectedIds.has(node.id)) {
-            continue;
-        }
-        if (node.counted === false) {
-            continue;
-        }
-        if (node.kind === 'virtualMethod') {
-            total++;
-        } else if (node.kind === 'method' && !node.hasVirtualInvocations) {
-            total++;
-        }
-    }
-    return total;
 }
 
 function expectedClassCount(runningNodeIds: ReadonlySet<string>): number {

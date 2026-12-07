@@ -1,4 +1,39 @@
+import type { CustomTestNode } from './customTestModel';
+
 export type RunOutcome = 'completed' | 'failed' | 'cancelled';
+
+export interface TestPlan {
+    readonly total: number;
+    readonly approximate: boolean;
+    readonly testsByClass: ReadonlyMap<string, number>;
+}
+
+export function buildTestPlan(nodes: ReadonlyMap<string, CustomTestNode>, selectedIds: readonly string[]): TestPlan {
+    let total = 0;
+    let approximate = false;
+    const testsByClass = new Map<string, number>();
+    const moduleByClass = new Map<string, string>();
+    const ambiguousClasses = new Set<string>();
+    for (const id of new Set(selectedIds)) {
+        const node = nodes.get(id);
+        if (node?.kind !== 'virtualMethod' && !(node?.kind === 'method' && !node.hasVirtualInvocations)) {
+            continue;
+        }
+        total++;
+        approximate ||= !!node.dynamicInvocations;
+        if (node.fqcn) {
+            const owner = moduleByClass.get(node.fqcn);
+            if (owner !== undefined && owner !== node.moduleId) {
+                ambiguousClasses.add(node.fqcn);
+            }
+            testsByClass.set(node.fqcn, (testsByClass.get(node.fqcn) ?? 0) + 1);
+            moduleByClass.set(node.fqcn, node.moduleId);
+        }
+    }
+    // Surefire console summaries cannot disambiguate the same FQCN in two reactor modules.
+    for (const name of ambiguousClasses) testsByClass.delete(name);
+    return { total, approximate, testsByClass };
+}
 
 export interface MavenExecutionRecord {
     readonly moduleKey: string;

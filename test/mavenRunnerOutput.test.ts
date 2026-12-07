@@ -3,6 +3,22 @@ import test from 'node:test';
 import type * as vscode from 'vscode';
 import { runMaven } from '../src/mavenRunner';
 
+test('finishing a lifecycle-failed class retires its planned methods and preserves Maven result counts', async () => {
+    const entries: string[] = [];
+    const channel = { appendLine: (line: string) => entries.push(line) } as unknown as vscode.OutputChannel;
+    const token = { onCancellationRequested: () => ({ dispose() {} }) } as unknown as vscode.CancellationToken;
+    const lines = [
+        'Tests run: 2, Failures: 0, Errors: 0, Skipped: 0 -- in demo.BTest',
+        'Tests run: 1, Failures: 0, Errors: 1, Skipped: 0 -- in demo.ATest',
+    ];
+    const plan = { total: 5, approximate: false, testsByClass: new Map([['demo.ATest', 3], ['demo.BTest', 2]]) };
+    await runMaven(process.cwd(), [process.execPath, '-e', `console.log(${JSON.stringify(lines.join('\n'))})`], channel, token, plan);
+    assert.deepEqual(entries.filter(line => line.startsWith('[Test Progress]')), [
+        '[Test Progress] ✓ 2 passed │ ✗ 0 failed │ ⊘ 0 skipped │ >> 3 remaining',
+        '[Test Progress] ✓ 2 passed │ ✗ 1 failed │ ⊘ 0 skipped │ >> 0 remaining',
+    ]);
+});
+
 test('runner emits independent log entries under heavy output, preserves UTF-8 and flushes final progress', async () => {
     const entries: string[] = [];
     const raw: string[] = [];
@@ -24,7 +40,8 @@ test('runner emits independent log entries under heavy output, preserves UTF-8 a
         fs.writeSync(1, unicode.subarray(1));
         fs.writeSync(1, '[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0 -- in tests.Example');
     `;
-    const result = await runMaven(process.cwd(), [process.execPath, '-e', script], channel, token, 2, {
+    const plan = { total: 2, approximate: false, testsByClass: new Map([['tests.Example', 2]]) };
+    const result = await runMaven(process.cwd(), [process.execPath, '-e', script], channel, token, plan, {
         onOutput: text => raw.push(text),
         onClassCompleted: name => completed.push(name),
     });

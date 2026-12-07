@@ -46,6 +46,7 @@ export interface CustomTestNode {
     isVirtual?: boolean;
     virtualParentId?: string;
     hasVirtualInvocations?: boolean;
+    dynamicInvocations?: boolean;
     counted?: boolean;
     failureMessage?: string;
     failureType?: string;
@@ -173,6 +174,7 @@ export function buildCustomTree(
                         sourceAnnotations,
                     });
                     classNode.children.push(methodNode);
+                    methodNode.dynamicInvocations = method.dynamicInvocations;
                     nodesById.set(methodNode.id, methodNode);
                     methodByFqcnAndName.set(moduleMethodKey(module, fqcn, method.name), methodNode);
                 }

@@ -8,6 +8,7 @@ export interface SourceAnnotation {
 
 export interface MethodInfo {
     readonly name: string;
+    readonly dynamicInvocations?: boolean;
     readonly displayName: string | undefined;
     readonly line: number;
     readonly sourcePath?: string;
@@ -54,7 +55,7 @@ interface ClassFrame {
 
 const PACKAGE_PATTERN = /^\s*package\s+([\w.]+)\s*;/m;
 const DISPLAY_NAME_PATTERN = /@DisplayName\s*\(\s*"(\d+)"\s*\)/;
-const TEST_ANNOTATION_PATTERN = /@(?:Test|ParameterizedTest|RepeatedTest|TestFactory)\b/;
+const TEST_ANNOTATION_PATTERN = /@(Test|ParameterizedTest|RepeatedTest|TestFactory)\b/;
 const NESTED_ANNOTATION_PATTERN = /@Nested\b/;
 const TAG_ANNOTATION_PATTERN = /@Tag\s*\(\s*"(\d+)"\s*\)/g;
 const STRING_ANNOTATION_PATTERN = /@(\w+)\s*\(\s*(\{[^}]*\}|"\d*")\s*\)/g;
@@ -63,7 +64,7 @@ const CLASS_DECL_PATTERN = /(?:^|\s)(class|interface)\s+(\w+)/;
 const EXTENDS_PATTERN = /\bextends\s+([^\{]+?)(?=\s+implements\b|\s*\{|$)/;
 const IMPLEMENTS_PATTERN = /\bimplements\s+([^\{]+)/;
 // Matches @Test void method(), @TestFactory Stream<X> method(), default void method()
-const METHOD_DECL_PATTERN = /^(?:(?:public|protected|private|default)\s+)?(?:static\s+)?(?:final\s+)?(?:void|\w[\w.<>,\s]*)\s+(\w+)\s*\(/;
+const METHOD_DECL_PATTERN = /^(?:@[\w.]+(?:\s*\([^()]*\))?\s*)*(?:(?:public|protected|private|default)\s+)?(?:static\s+)?(?:final\s+)?(?:void|\w[\w.<>,\s]*)\s+(\w+)\s*\(/;
 
 // Match complete Java tokens before searching for declarations or structural braces.
 // The text-block alternative consumes escapes so that \""" does not end a block.
@@ -139,7 +140,9 @@ function parseJavaTestFile(filePath: string): TestClassInfo[] {
     const { code, strings } = maskJavaLiteralsAndComments(content);
     const packageMatch = PACKAGE_PATTERN.exec(code);
     const packageName = packageMatch?.[1] ?? '';
-    const lines = code.split('\n');
+    // Adjacent annotated methods can share a source line and its navigation location.
+    const lines = code.split('\n').flatMap((line, index) =>
+        line.split(/(?<=[{}])\s*(?=@)/).map(text => ({ text, lineNumber: index + 1 })));
 
     const completed: TestClassInfo[] = [];
     const classStack: ClassFrame[] = [];
@@ -147,13 +150,14 @@ function parseJavaTestFile(filePath: string): TestClassInfo[] {
     let braceDepth = 0;
     let pendingNested = false;
     let pendingDisplayName: string | undefined;
-    let pendingTestAnnotation = false;
+    let pendingTestAnnotation: string | undefined;
     let pendingTags: string[] = [];
     let pendingAnnotations: SourceAnnotation[] = [];
     let pendingStringAnnotation = '';
 
     for (let i = 0; i < lines.length; i++) {
-        const trimmed = lines[i].trim();
+        const { text, lineNumber } = lines[i];
+        const trimmed = text.trim();
 
         if (!trimmed) {
             continue;
@@ -184,8 +188,9 @@ function parseJavaTestFile(filePath: string): TestClassInfo[] {
         if (dnMatch) {
             pendingDisplayName = strings[Number(dnMatch[1])];
         }
-        if (TEST_ANNOTATION_PATTERN.test(trimmed)) {
-            pendingTestAnnotation = true;
+        const testAnnotation = TEST_ANNOTATION_PATTERN.exec(trimmed);
+        if (testAnnotation) {
+            pendingTestAnnotation = testAnnotation[1];
         }
         // Collect @Tag("...") — may appear multiple times on the same line
         TAG_ANNOTATION_PATTERN.lastIndex = 0;
@@ -216,13 +221,14 @@ function parseJavaTestFile(filePath: string): TestClassInfo[] {
             const fullName = parentFull ? `${parentFull}$${simpleName}` : simpleName;
             const declarationSource = lines
                 .slice(i, Math.min(lines.length, i + 8))
+                .map(line => line.text)
                 .join(' ')
                 .split('{', 1)[0];
 
             classStack.push({
                 simpleName,
                 fullName,
-                line: i + 1,
+                line: lineNumber,
                 isInterface,
                 isAbstract,
                 extendedTypes: parseExtendedTypes(declarationSource),
@@ -236,7 +242,7 @@ function parseJavaTestFile(filePath: string): TestClassInfo[] {
             });
             pendingNested = false;
             pendingDisplayName = undefined;
-            pendingTestAnnotation = false; // @Test before a class is irrelevant
+            pendingTestAnnotation = undefined; // @Test before a class is irrelevant
             pendingTags = [];
             pendingAnnotations = [];
         }
@@ -251,14 +257,15 @@ function parseJavaTestFile(filePath: string): TestClassInfo[] {
                     frame.seen.add(methodName);
                     frame.methods.push({
                         name: methodName,
+                        dynamicInvocations: pendingTestAnnotation !== 'Test',
                         displayName: pendingDisplayName,
-                        line: i + 1,
+                        line: lineNumber,
                         sourcePath: filePath,
                         tags: [...pendingTags],
                         annotations: [...pendingAnnotations],
                     });
                 }
-                pendingTestAnnotation = false;
+                pendingTestAnnotation = undefined;
                 pendingDisplayName = undefined;
                 pendingTags = [];
                 pendingAnnotations = [];

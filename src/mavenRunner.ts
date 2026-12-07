@@ -5,7 +5,7 @@ import * as path from 'path';
 import spawn from 'cross-spawn';
 import { ExtensionSettings } from './settings';
 import { SUREFIRE_REPORTS_DIR, FAILSAFE_REPORTS_DIR } from './constants';
-import { ensureNonRecursiveArgs } from './runPlanning';
+import { ensureNonRecursiveArgs, type TestPlan } from './runPlanning';
 import { formatTestProgress } from './progressOutput';
 import { categorizeMavenOutput, MavenOutputStream } from './mavenOutput';
 
@@ -37,7 +37,7 @@ export function runMaven(
     args: readonly string[],
     outputChannel: vscode.OutputChannel,
     token: vscode.CancellationToken,
-    totalExpected?: number,
+    plan?: TestPlan,
     progressHandlers?: MavenRunProgressHandlers,
 ): Promise<MavenRunResult> {
     return new Promise((resolve) => {
@@ -61,6 +61,8 @@ export function runMaven(
         let runningPassed = 0;
         let runningFailed = 0;
         let runningSkipped = 0;
+        const pendingClasses = new Map(plan?.testsByClass);
+        let pendingTests = plan?.total ?? 0;
         let cancellationRequested = false;
         let settled = false;
 
@@ -93,12 +95,22 @@ export function runMaven(
                 runningFailed  += classFailed + classErrors;
                 runningSkipped += classSkipped;
                 const done = runningPassed + runningFailed + runningSkipped;
-                const remaining = totalExpected !== undefined ? totalExpected - done : undefined;
+                // A finished class has no pending methods even when @BeforeAll prevented execution.
+                const className = m[5];
+                const plannedInClass = pendingClasses.get(className);
+                if (plannedInClass !== undefined) {
+                    pendingTests -= plannedInClass;
+                    pendingClasses.delete(className);
+                } else if (!plan?.testsByClass.has(className)) {
+                    pendingTests -= classTotal;
+                }
+                const remaining = plan && (done > plan.total ? plan.total - done : Math.max(0, pendingTests));
                 outputChannel.appendLine(formatTestProgress(
                     runningPassed,
                     runningFailed,
                     runningSkipped,
                     remaining,
+                    plan?.approximate,
                 ));
                 progressHandlers?.onClassCompleted?.(m[5]);
             }

@@ -56,6 +56,9 @@ assert.equal(progressMatch[6], '✗');
 assert.equal(progressMatch[10], '⊘');
 assert.equal(progressMatch[14], '>>');
 assert.equal(progressMatch[15], '2904');
+for (const suffix of ['~1 remaining', '+9 over plan']) {
+    assert.match(progressMatch[0].replace('2904 remaining', suffix), new RegExp(progressPattern.match, 'u'));
+}
 assert.equal(progressPattern.captures['6'].name, 'token.error-token');
 assert.equal(progressPattern.captures['14'].name, 'token.warn-token');
 

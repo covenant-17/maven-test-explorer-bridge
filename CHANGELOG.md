@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.16] - 2026-12-07
+
+### Fixed
+
+- Run All includes methods skipped by a previous `@BeforeAll` failure, including after Reload Window. The remaining count drops when each class finishes, even if setup fails again.
+- Run plans are marked as estimates when a parameterized, repeated, or factory test has no known invocations. Progress shows `+N over plan` when Maven exceeds the planned count.
+- Discovery recognizes adjacent JUnit test methods declared on the same source line.
+
 ## [1.1.15] - 2026-12-04
 
 ### Fixed

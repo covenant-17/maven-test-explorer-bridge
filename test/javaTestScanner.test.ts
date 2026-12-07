@@ -14,6 +14,21 @@ function scan(t: TestContext, source: string) {
     return scanJavaTestFiles([file]);
 }
 
+test('discovers adjacent inline methods and identifies methods with dynamic invocations', t => {
+    const [cls] = scan(t, `class ATest {
+    @BeforeAll static void boom() {}
+    @Test void a1() {} @Test void a2() {} @Test void a3() {}
+    @RepeatedTest(2) void repeated() {}
+    @ParameterizedTest
+    void parameterized(int n) {}
+    @TestFactory Stream<DynamicTest> generated() {}
+}`);
+    assert.deepEqual(cls.methods.map(m => [m.name, m.line, m.dynamicInvocations]), [
+        ['a1', 3, false], ['a2', 3, false], ['a3', 3, false],
+        ['repeated', 4, true], ['parameterized', 6, true], ['generated', 7, true],
+    ]);
+});
+
 test('incremental discovery skips body edits and resolves changes to inherited methods and file membership', t => {
     const dir = mkdtempSync(path.join(tmpdir(), 'mteb-contract-'));
     t.after(() => rmSync(dir, { recursive: true, force: true }));

@@ -75,7 +75,7 @@
       }
     },
     {
-      "match": "(\\[Test Progress\\])\\s+(✓)\\s+(\\d+)(\\s+passed)\\s+(│)\\s+(✗)\\s+(\\d+)(\\s+failed)\\s+(│)\\s+(⊘)\\s+(\\d+)(\\s+skipped)(?:\\s+(│)\\s+(>>)\\s+(\\d+)(\\s+remaining))?$",
+      "match": "(\\[Test Progress\\])\\s+(✓)\\s+(\\d+)(\\s+passed)\\s+(│)\\s+(✗)\\s+(\\d+)(\\s+failed)\\s+(│)\\s+(⊘)\\s+(\\d+)(\\s+skipped)(?:\\s+(│)\\s+(>>)\\s+([~+]?\\d+)(\\s+(?:remaining|over plan)))?$",
       "captures": {
         "1": { "name": "markup.heading.maven-test-explorer" },
         "2": { "name": "markup.inserted log.info" },
