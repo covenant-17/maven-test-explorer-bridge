@@ -28,7 +28,7 @@ import {
     tokenizeArgs,
 } from './mavenRunner';
 import { readSettings } from './settings';
-import { buildAgentRunArgs, buildTestPlan, determineRunOutcome, ensureNonRecursiveArgs, MavenExecutionRecord, reportsStillMatchLastRun } from './runPlanning';
+import { buildAgentRunArgs, buildTestPlan, determineRunOutcome, ensureNonRecursiveArgs, MavenExecutionRecord, reportsStillMatchLastRun, resolveRunProfiles } from './runPlanning';
 import { fullPathForNode } from './sourceReference';
 import {
     CMD_REVEAL_IN_CUSTOM_EXPLORER,
@@ -836,7 +836,7 @@ async function runTargets(
         : baseSettings.defaultCommand;
     const settings = {
         ...baseSettings,
-        defaultProfiles: invocation.profiles ?? baseSettings.defaultProfiles,
+        defaultProfiles: resolveRunProfiles(baseSettings, invocation.source, invocation.profiles),
         defaultCommand: invocation.goals?.join(' ') ?? defaultCommand,
     };
     const cleanReports = invocation.cleanReports
@@ -1364,6 +1364,7 @@ function agentConfiguration(): AgentConfigurationSnapshot {
     const settings = readSettings();
     const profileCatalog = buildMavenProfileCatalog(currentModules, [
         ...settings.defaultProfiles,
+        ...settings.agentDefaultProfiles,
         ...effectiveActiveProfiles,
     ]);
     return {
@@ -1375,7 +1376,7 @@ function agentConfiguration(): AgentConfigurationSnapshot {
         })),
         defaults: {
             goals: settings.agentDefaultCommand.split(/\s+/).filter(Boolean),
-            profiles: [...settings.defaultProfiles],
+            profiles: [...settings.agentDefaultProfiles],
             additionalArgs: settings.additionalArgs,
             nonRecursive: settings.agentNonRecursive,
             cleanReports: settings.agentClearReportsBeforeRun,

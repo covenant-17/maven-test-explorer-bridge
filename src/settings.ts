@@ -6,6 +6,7 @@ import {
     CONFIG_AGENT_DEFAULT_COMMAND,
     CONFIG_AGENT_NON_RECURSIVE,
     CONFIG_DEFAULT_PROFILES,
+    CONFIG_AGENT_DEFAULT_PROFILES,
     CONFIG_ADDITIONAL_ARGS,
     CONFIG_REPORT_GLOBS,
     CONFIG_WATCH_REPORTS,
@@ -31,6 +32,7 @@ export interface ExtensionSettings {
     readonly agentDefaultCommand: string;
     readonly agentNonRecursive: boolean;
     readonly defaultProfiles: readonly string[];
+    readonly agentDefaultProfiles: readonly string[];
     readonly additionalArgs: string;
     readonly reportGlobs: readonly string[];
     readonly watchReports: boolean;
@@ -54,6 +56,7 @@ export function readSettings(): ExtensionSettings {
         agentDefaultCommand: cfg.get<string>(CONFIG_AGENT_DEFAULT_COMMAND, 'test'),
         agentNonRecursive: cfg.get<boolean>(CONFIG_AGENT_NON_RECURSIVE, true),
         defaultProfiles: cfg.get<string[]>(CONFIG_DEFAULT_PROFILES, []),
+        agentDefaultProfiles: cfg.get<string[]>(CONFIG_AGENT_DEFAULT_PROFILES, []),
         additionalArgs: cfg.get<string>(CONFIG_ADDITIONAL_ARGS, ''),
         reportGlobs: cfg.get<string[]>(CONFIG_REPORT_GLOBS, [SUREFIRE_GLOB, FAILSAFE_GLOB]),
         watchReports: cfg.get<boolean>(CONFIG_WATCH_REPORTS, true),

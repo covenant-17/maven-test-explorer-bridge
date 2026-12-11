@@ -1,4 +1,6 @@
 import type { CustomTestNode } from './customTestModel';
+import type { RunSource } from './agentProtocol';
+import type { ExtensionSettings } from './settings';
 
 export type RunOutcome = 'completed' | 'failed' | 'cancelled';
 
@@ -49,6 +51,14 @@ export function ensureNonRecursiveArgs(args: readonly string[], enabled: boolean
 }
 
 const reactorOptions = new Set(['-pl', '--projects', '-am', '--also-make', '-f', '--file']);
+
+export function resolveRunProfiles(
+    settings: Pick<ExtensionSettings, 'agentDefaultProfiles' | 'defaultProfiles'>,
+    source: RunSource | undefined,
+    requested?: readonly string[],
+): readonly string[] {
+    return source === 'agent' ? requested ?? settings.agentDefaultProfiles : settings.defaultProfiles;
+}
 
 export function buildAgentRunArgs(baseArgs: readonly string[], extraArgs: readonly string[], nonRecursive: boolean): string[] {
     if (baseArgs.length === 0) return [];

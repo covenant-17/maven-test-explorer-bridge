@@ -29,7 +29,7 @@ server.registerTool('maven_tests_get_configuration', {
 
 server.registerTool('maven_tests_set_profiles', {
     title: 'Set Maven profiles',
-    description: 'Persist the Maven profiles used by future interactive and default agent test runs. Pass an empty array to clear the selection.',
+    description: 'Set the explorer profile selection for interactive runs. Pass an empty array to clear the selection.',
     inputSchema: { profiles: z.array(z.string().min(1)) },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
 }, async (input) => toolCall('set_profiles', input));
@@ -42,7 +42,7 @@ server.registerTool('maven_tests_start', {
         selectors: z.array(z.string()).optional(),
         moduleKey: z.string().optional(),
         goals: z.array(z.string()).optional(),
-        profiles: z.array(z.string()).optional(),
+        profiles: z.array(z.string()).optional().describe('Omit to use agentDefaultProfiles. Supply a list to replace that default for this run, or [] to skip it.'),
         properties: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
         additionalArgs: z.array(z.string()).optional(),
         nonRecursive: z.boolean().optional().describe('Set to false to skip automatic -N for this scoped run.'),

@@ -15,7 +15,7 @@ const COMMAND_OPTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
     status: new Set(),
     config: new Set(),
     profiles: new Set(['profile', 'clear']),
-    run: new Set(['test', 'module', 'goal', 'profile', 'property', 'arg', 'recursive', 'clean-reports', 'no-clean-reports', 'label']),
+    run: new Set(['test', 'module', 'goal', 'profile', 'no-profiles', 'property', 'arg', 'recursive', 'clean-reports', 'no-clean-reports', 'label']),
     output: new Set(['run', 'tail']),
     wait: new Set(['run', 'timeout']),
     stop: new Set(['run']),
@@ -76,6 +76,9 @@ async function execute(parsed: ParsedArguments): Promise<unknown> {
 }
 
 export function buildStartRequest(options: Map<string, string[]>): AgentStartRunRequest {
+    if (options.has('no-profiles') && options.has('profile')) {
+        throw new Error('--no-profiles and --profile cannot be used together.');
+    }
     if (options.has('clean-reports') && options.has('no-clean-reports')) {
         throw new Error('--clean-reports and --no-clean-reports cannot be used together.');
     }
@@ -91,7 +94,7 @@ export function buildStartRequest(options: Map<string, string[]>): AgentStartRun
             ? { kind: 'tests', selectors, moduleKey: first(options, 'module') }
             : { kind: 'all' },
         goals: optionalValues(options, 'goal'),
-        profiles: optionalValues(options, 'profile'),
+        profiles: options.has('no-profiles') ? [] : optionalValues(options, 'profile'),
         properties: Object.keys(properties).length > 0 ? properties : undefined,
         additionalArgs: optionalValues(options, 'arg'),
         nonRecursive: options.has('recursive') ? false : undefined,
@@ -113,7 +116,7 @@ export function parseArguments(args: readonly string[]): ParsedArguments {
         if (!COMMON_OPTIONS.has(name) && !COMMAND_OPTIONS[command].has(name)) {
             throw new Error(`Unknown option for ${command}: --${name}`);
         }
-        if (name === 'json' || name === 'recursive' || name === 'clean-reports' || name === 'no-clean-reports' || name === 'clear') {
+        if (name === 'json' || name === 'recursive' || name === 'clean-reports' || name === 'no-clean-reports' || name === 'no-profiles' || name === 'clear') {
             options.set(name, ['true']);
             continue;
         }
@@ -153,16 +156,17 @@ export function helpText(command?: string): string {
         config: 'Usage: mteb config [global options]\n  Show Maven modules and effective safe Agent Bridge defaults.',
         profiles: [
             'Usage: mteb profiles [options] [global options]',
-            '  With no options, show available, selected, and currently active Maven profiles.',
-            '  --profile <profile>  Persist a selected profile; repeatable',
-            '  --clear              Clear all selected profiles',
+            '  With no options, show the agent defaults and the explorer profile selection and activation state.',
+            '  --profile <profile>  Select a profile in the explorer for interactive runs; repeatable',
+            '  --clear              Clear the explorer profile selection',
         ].join('\n'),
         run: [
             'Usage: mteb run [options] [global options]',
             '  --test <selector>       Run a test class or method; repeatable',
             '  --module <key>          Resolve test selectors within one Maven module',
             '  --goal <goal>           Override goals for an all-scope run; repeatable',
-            '  --profile <profile>     Enable a Maven profile; repeatable',
+            '  --profile <profile>     Replace agentDefaultProfiles for this run; repeat for multiple profiles',
+            '  --no-profiles           Skip agentDefaultProfiles for this run',
             '  --property <KEY=VALUE>  Add a Maven property; repeatable',
             '  --arg <argument>        Add a raw Maven argument; repeatable',
             '  --recursive             Skip automatic -N for this run',

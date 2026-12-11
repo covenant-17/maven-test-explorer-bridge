@@ -5,7 +5,7 @@ import { buildStartRequest, exitCodeFor, helpText, parseArguments } from '../src
 test('general help documents every command and agent run option', () => {
     const help = helpText();
     for (const value of ['status', 'config', 'profiles', 'run', 'output', 'wait', 'stop']) assert.match(help, new RegExp(value));
-    for (const flag of ['--test', '--module', '--goal', '--profile', '--property', '--arg', '--recursive', '--clean-reports', '--no-clean-reports']) {
+    for (const flag of ['--test', '--module', '--goal', '--profile', '--no-profiles', '--property', '--arg', '--recursive', '--clean-reports', '--no-clean-reports']) {
         assert.match(help, new RegExp(flag));
     }
 });
@@ -20,6 +20,14 @@ test('parses persistent multi-profile selection and clearing', () => {
 
 test('command help documents wait inputs', () => {
     assert.match(helpText('wait'), /wait --run <id> --timeout <seconds>/);
+});
+
+test('run distinguishes omitted, empty, and explicit profile lists', () => {
+    const profiles = (...args: string[]) => buildStartRequest(parseArguments(['run', ...args]).options).profiles;
+    assert.equal(profiles(), undefined);
+    assert.deepEqual(profiles('--no-profiles'), []);
+    assert.deepEqual(profiles('--profile', 'ci', '--profile', 'parallel'), ['ci', 'parallel']);
+    assert.throws(() => profiles('--profile', 'ci', '--no-profiles'), /cannot be used together/);
 });
 
 test('parses repeatable run options and report preservation', () => {

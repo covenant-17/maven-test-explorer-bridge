@@ -8,6 +8,7 @@ export const CONFIG_DEFAULT_COMMAND = 'defaultCommand';
 export const CONFIG_AGENT_DEFAULT_COMMAND = 'agentDefaultCommand';
 export const CONFIG_AGENT_NON_RECURSIVE = 'agent.nonRecursive';
 export const CONFIG_DEFAULT_PROFILES = 'defaultProfiles';
+export const CONFIG_AGENT_DEFAULT_PROFILES = 'agentDefaultProfiles';
 export const CONFIG_ADDITIONAL_ARGS = 'additionalArgs';
 export const CONFIG_REPORT_GLOBS = 'reportGlobs';
 export const CONFIG_WATCH_REPORTS = 'watchReports';

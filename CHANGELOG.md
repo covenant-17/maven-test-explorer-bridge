@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.17] - 2026-12-11
+
+### Fixed
+
+- CLI and MCP test runs now use `mavenTestExplorer.agentDefaultProfiles`, which defaults to an empty list. Profiles selected in the explorer apply only to interactive runs.
+- Use `run --no-profiles` in the CLI or pass `profiles: []` to `maven_tests_start` to skip configured agent profiles for one run.
+
 ## [1.1.16] - 2026-12-07
 
 ### Fixed

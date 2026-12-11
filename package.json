@@ -2,7 +2,7 @@
   "name": "maven-test-explorer-bridge",
   "displayName": "Maven Test Explorer Bridge",
   "description": "Custom Maven/Surefire test explorer for the VS Code Testing sidebar.",
-  "version": "1.1.16",
+  "version": "1.1.17",
   "publisher": "covenant-17",
   "license": "MIT",
   "icon": "icon-17-128.png",
@@ -494,7 +494,13 @@
             "type": "array",
             "items": { "type": "string" },
             "default": [],
-            "description": "Profiles added to every test command. Use this when tests require project-specific environments such as dev or ci."
+            "description": "Maven profiles selected in the explorer for interactive test commands."
+          },
+          "mavenTestExplorer.agentDefaultProfiles": {
+            "type": "array",
+            "items": { "type": "string" },
+            "default": [],
+            "description": "Maven profiles added to Agent Bridge test runs when the request omits profiles. An explicit list, including an empty list, replaces this default for one run."
           },
           "mavenTestExplorer.additionalArgs": {
             "type": "string",

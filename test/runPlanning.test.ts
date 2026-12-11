@@ -6,6 +6,7 @@ import {
     ensureNonRecursiveArgs,
     MavenExecutionRecord,
     reportsStillMatchLastRun,
+    resolveRunProfiles,
     shouldPersistRun,
 } from '../src/runPlanning';
 
@@ -20,6 +21,17 @@ test('adds non-recursive mode only to scoped Maven commands', () => {
     assert.deepEqual(ensureNonRecursiveArgs(['mvn', '-N', 'test'], true), ['mvn', '-N', 'test']);
     assert.deepEqual(ensureNonRecursiveArgs(['mvn', '--non-recursive', 'test'], true), ['mvn', '--non-recursive', 'test']);
     assert.deepEqual(ensureNonRecursiveArgs(['mvn', 'test'], false), ['mvn', 'test']);
+});
+
+test('agent profiles are independent of the interactive selection', () => {
+    const settings = { defaultProfiles: ['manual'], agentDefaultProfiles: ['ci'] };
+    assert.deepEqual(resolveRunProfiles({ ...settings, agentDefaultProfiles: [] }, 'agent'), []);
+    assert.deepEqual(resolveRunProfiles(settings, 'agent'), ['ci']);
+    assert.deepEqual(resolveRunProfiles(settings, 'agent', ['parallel']), ['parallel']);
+    assert.deepEqual(resolveRunProfiles(settings, 'agent', []), []);
+    assert.deepEqual(resolveRunProfiles(settings, 'webview'), ['manual']);
+    assert.deepEqual(resolveRunProfiles(settings, 'testing-api'), ['manual']);
+    assert.deepEqual(resolveRunProfiles(settings, undefined), ['manual']);
 });
 
 test('scoped agent runs honor the automatic flag and preserve explicit Maven arguments', () => {
